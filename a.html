@@ -307,15 +307,20 @@ function openSheet() { state.sheetOpen = true; render(); }
 function closeSheet() { state.sheetOpen = false; state.selectedSize = null; state.warn = false; render(); }
 function pickSize(size) { state.selectedSize = size; state.warn = false; render(); }
 
-// README와 PRODUCTS의 measure 단위는 cm. 밑위는 엉덩이와 다른 항목이다.
-// 판매 사이즈 전체(품절 포함)의 필수 실측이 있어야 안내를 제공한다.
-const SIZE_GUIDE_COLUMNS = ["허리", "엉덩이", "허벅지", "총장"];
+// README와 PRODUCTS의 measure 단위는 cm. 데님만 기존 밑위 항목을 사용한다.
+// 다른 상품의 표시 조건은 유지하며, 판매 사이즈 전체(품절 포함)를 검사한다.
+function sizeGuideColumns(p) {
+  return p?.id === "denim"
+    ? ["허리", "밑위", "허벅지", "총장"]
+    : ["허리", "엉덩이", "허벅지", "총장"];
+}
 function sizeGuideRows(p) {
   if (!p || !Array.isArray(p.sizes) || !p.sizes.length ||
       !Array.isArray(p.measure?.cols) || !p.measure?.rows) return null;
-  const indices = SIZE_GUIDE_COLUMNS.map((col) => p.measure.cols.indexOf(col));
+  const columns = sizeGuideColumns(p);
+  const indices = columns.map((col) => p.measure.cols.indexOf(col));
   if (indices.some((index, i) => index < 0 ||
-      p.measure.cols.lastIndexOf(SIZE_GUIDE_COLUMNS[i]) !== index)) return null;
+      p.measure.cols.lastIndexOf(columns[i]) !== index)) return null;
   const rows = p.sizes.map(({ size }) => {
     const values = p.measure.rows[size];
     if (!Array.isArray(values)) return null;
@@ -327,7 +332,8 @@ function sizeGuideRows(p) {
 }
 
 function openSizeGuide() {
-  const rows = sizeGuideRows(findProduct(state.productId));
+  const p = findProduct(state.productId);
+  const rows = sizeGuideRows(p);
   if (!state.sheetOpen || !rows || document.getElementById("size-guide")) return;
   const trigger = document.getElementById("size-guide-trigger");
   const dialog = document.createElement("dialog");
@@ -339,7 +345,7 @@ function openSizeGuide() {
     <table aria-labelledby="size-guide-title" aria-describedby="size-guide-unit"><thead></thead><tbody></tbody></table>
     <button type="button" class="btn" autofocus>닫기</button>`;
   const heading = dialog.querySelector("thead").insertRow();
-  ["사이즈", ...SIZE_GUIDE_COLUMNS].forEach((label) => {
+  ["사이즈", ...sizeGuideColumns(p)].forEach((label) => {
     const cell = document.createElement("th");
     cell.scope = "col";
     cell.textContent = label;
