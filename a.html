@@ -187,6 +187,27 @@ const PRODUCTS = [
 // ===================================================
 // 2. 화면 상태
 // ===================================================
+// 실측·검수 저장소와 분리하며 상품 정보/가격은 PRODUCTS에서만 읽는다.
+const CART_STORAGE_KEY = "dailyfit.customer-cart.v1";
+function loadCart() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CART_STORAGE_KEY));
+    if (saved?.version !== 1 || !Array.isArray(saved.items)) return [];
+    const seen = new Set();
+    return saved.items.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const product = PRODUCTS.find(p => p.id === item.id);
+      if (!product || !product.sizes.some(s => s.size === item.size) ||
+          !Number.isSafeInteger(item.qty) || item.qty < 1) return [];
+      const key = `${item.id}:${item.size}`;
+      // 중복 저장 행은 합산하지 않고 첫 번째 유효한 항목만 복원한다.
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ id: item.id, size: item.size, qty: item.qty }];
+    });
+  } catch { return []; } // JSON 손상이나 저장소 접근 거부가 있어도 화면은 표시한다.
+}
+
 const state = {
   page: "home",          // home | detail | cart | done
   productId: null,
@@ -194,7 +215,7 @@ const state = {
   sheetOpen: false,      // 옵션 시트 열림 여부
   selectedSize: null,
   warn: false,
-  cart: [],              // { id, size, qty }
+  cart: loadCart(),      // { id, size, qty }
   lastOrder: null
 };
 
@@ -205,6 +226,17 @@ const won = (n) => n.toLocaleString("ko-KR") + "원";
 const salePrice = (p) => Math.round(p.price * (100 - p.discount) / 100 / 100) * 100;
 const findProduct = (id) => PRODUCTS.find((p) => p.id === id);
 const cartCount = () => state.cart.reduce((s, i) => s + i.qty, 0);
+
+function saveCart(items) {
+  try {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify({ version: 1, items }));
+    state.cart = items;
+    return true;
+  } catch {
+    toast("장바구니를 저장하지 못했어요. 브라우저 저장 설정을 확인해주세요.");
+    return false;
+  }
+}
 
 function go(page, productId) {
   state.page = page;
@@ -414,8 +446,13 @@ function OptionSheet(p) {
 
 function addToCart(buyNow) {
   if (!state.selectedSize) { state.warn = true; render(); return; }
-  const item = state.cart.find((i) => i.id === state.productId && i.size === state.selectedSize);
-  if (item) item.qty += 1; else state.cart.push({ id: state.productId, size: state.selectedSize, qty: 1 });
+  const items = state.cart.map(i => ({ ...i }));
+  const item = items.find((i) => i.id === state.productId && i.size === state.selectedSize);
+  if (item) {
+    if (!Number.isSafeInteger(item.qty + 1)) return;
+    item.qty += 1;
+  } else items.push({ id: state.productId, size: state.selectedSize, qty: 1 });
+  if (!saveCart(items)) return;
   if (buyNow) { go("cart"); return; }
   closeSheet(); toast("장바구니에 담았어요");
 }
@@ -423,8 +460,12 @@ function addToCart(buyNow) {
 // ===================================================
 // 7. 화면: 장바구니
 // ===================================================
-function changeQty(i, d) { state.cart[i].qty = Math.max(1, state.cart[i].qty + d); render(); }
-function removeItem(i) { state.cart.splice(i, 1); render(); }
+function changeQty(i, d) {
+  const qty = Math.max(1, state.cart[i].qty + d);
+  if (!Number.isSafeInteger(qty)) return;
+  if (saveCart(state.cart.map((item, index) => index === i ? { ...item, qty } : item))) render();
+}
+function removeItem(i) { if (saveCart(state.cart.filter((_, index) => index !== i))) render(); }
 const cartTotal = () => state.cart.reduce((s, i) => s + salePrice(findProduct(i.id)) * i.qty, 0);
 
 function CartPage() {
@@ -442,7 +483,12 @@ function CartPage() {
     <div class="bottom-bar"><button class="btn" onclick="order()">${won(cartTotal())} 주문하기</button></div>`;
 }
 
-function order() { state.lastOrder = { count: cartCount(), total: cartTotal() }; state.cart = []; go("done"); }
+function order() {
+  const summary = { count: cartCount(), total: cartTotal() };
+  if (!saveCart([])) return;
+  state.lastOrder = summary;
+  go("done");
+}
 
 // ===================================================
 // 8. 화면: 주문 완료
