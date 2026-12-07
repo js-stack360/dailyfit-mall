@@ -120,6 +120,7 @@
 <body>
 <div id="app"></div>
 
+<script src="denim-workflow.js"></script>
 <script>
 // ===================================================
 // 1. 상품 데이터 (실습용 가상 데이터)
@@ -271,13 +272,18 @@ function HomePage() {
 // ===================================================
 function DetailPage() {
   const p = findProduct(state.productId);
+  // 상세 하단 표도 데님은 승인된 값만 표시한다.
+  const approvedRows = p.id === "denim" ? sizeGuideRows(p) : null;
+  const measure = p.id === "denim"
+    ? (approvedRows ? { cols: sizeGuideColumns(p), rows: Object.fromEntries(approvedRows.map(([size, ...values]) => [size, values])) } : null)
+    : p.measure;
   const detailImages = Array.from({ length: 12 }, (_, i) => `<div class="detail-img">상세 이미지 ${i + 1}/12</div>`).join("");
   // 실측 사이즈 표: 상세 이미지 12장 아래, 페이지 맨 아래에 있음
-  const sizeTable = p.measure ? `
+  const sizeTable = measure ? `
     <div class="size-table">
       <h4>실측 사이즈 (cm)</h4>
-      <table><tr><th>사이즈</th>${p.measure.cols.map((c) => `<th>${c}</th>`).join("")}</tr>
-      ${Object.entries(p.measure.rows).map(([s, v]) => `<tr><td>${s}</td>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}
+      <table><tr><th>사이즈</th>${measure.cols.map((c) => `<th>${c}</th>`).join("")}</tr>
+      ${Object.entries(measure.rows).map(([s, v]) => `<tr><td>${s}</td>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}
       </table>
     </div>` : "";
   return `${topBar(true)}
@@ -315,6 +321,13 @@ function sizeGuideColumns(p) {
     : ["허리", "엉덩이", "허벅지", "총장"];
 }
 function sizeGuideRows(p) {
+  if (p?.id === "denim") {
+    try {
+      const approved = DenimWorkflow.read().approved;
+      if (Object.keys(DenimWorkflow.validate(approved, true)).length) return null;
+      return DenimWorkflow.sizes.map(size => [size, ...approved[size]]);
+    } catch { return null; }
+  }
   if (!p || !Array.isArray(p.sizes) || !p.sizes.length ||
       !Array.isArray(p.measure?.cols) || !p.measure?.rows) return null;
   const columns = sizeGuideColumns(p);
